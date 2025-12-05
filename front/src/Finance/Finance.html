@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Variável global útil (opcional) -->
+    <script>
+      // usado apenas como referência; ajuste o API_ENDPOINT dentro de app.js conforme instruções
+      window.FINANCE_API = '/api/finance.php';
+    </script>
+    <script src="../../js/finance.js" defer></script>
+    <title>Painel Financeiro</title>
+    <style>
+      /* Estilos mínimos para visual aceitável */
+      body { font-family: Arial, sans-serif; margin: 16px; background:#f7f7f8; color:#222; }
+      .finance-panel { max-width:1100px; margin:0 auto; background:#fff; padding:16px; border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,0.06); }
+      .panel-header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+      .header-controls button { margin-left:8px; }
+      .financial-summary { display:flex; gap:12px; margin-top:12px; flex-wrap:wrap; }
+      .summary-card { flex:1 1 200px; background:#fafafa; padding:12px; border-radius:6px; box-shadow:inset 0 -1px 0 rgba(0,0,0,0.03); }
+      .amount { font-size:1.25rem; margin:8px 0 0; }
+      .positive { color:green; }
+      .negative { color:red; }
+      .controls-section { display:flex; justify-content:space-between; align-items:center; margin-top:16px; gap:12px; }
+      .filters { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+      .table-container { margin-top:12px; overflow:auto; }
+      table { width:100%; border-collapse:collapse; background:#fff; }
+      th, td { padding:8px 10px; border-bottom:1px solid #eee; text-align:left; }
+      th { cursor:pointer; user-select:none; }
+      .modal { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.35); z-index:1000; }
+      .modal-content { background:#fff; padding:16px; border-radius:8px; width:90%; max-width:600px; }
+      .form-group { margin-bottom:10px; display:flex; flex-direction:column; }
+      .form-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+      .empty-row td { text-align:center; color:#666; }
+      footer.panel-footer { margin-top:16px; display:flex; justify-content:space-between; color:#666; font-size:0.9rem; }
+      @media (max-width:720px) { .financial-summary { flex-direction:column; } }
+    </style>
+</head>
+<body>
+    <div class="finance-panel" data-api="/api/finance.php">
+        <!-- Cabeçalho do Painel -->
+        <header class="panel-header">
+            <h1 id="panel-title">Painel Financeiro</h1>
+            <div class="header-controls">
+                <button id="btn-add-transaction" onclick="openTransactionModal()">Nova Transação</button>
+                <button id="btn-export-data" onclick="exportToExcel()">Exportar</button>
+            </div>
+        </header>
+
+        <!-- Resumo Financeiro -->
+        <section class="financial-summary">
+            <div class="summary-card" id="total-balance">
+                <h3>Saldo Total</h3>
+                <p class="amount" id="balance-amount">R$ 0,00</p>
+            </div>
+            <div class="summary-card" id="total-credit">
+                <h3>Total Créditos</h3>
+                <p class="amount positive" id="credit-amount">R$ 0,00</p>
+            </div>
+            <div class="summary-card" id="total-debit">
+                <h3>Total Débitos</h3>
+                <p class="amount negative" id="debit-amount">R$ 0,00</p>
+            </div>
+            <div class="summary-card" id="transactions-count">
+                <h3>Transações</h3>
+                <p class="count" id="transaction-count">0</p>
+            </div>
+        </section>
+
+        <!-- Filtros e Controles -->
+        <section class="controls-section">
+            <div class="filters">
+                <select id="filter-type" onchange="filterTransactions()">
+                    <option value="all">Todos os Lançamentos</option>
+                    <option value="credit">Apenas Créditos</option>
+                    <option value="debit">Apenas Débitos</option>
+                </select>
+                <select id="filter-period" onchange="filterByPeriod()">
+                    <option value="all">Todo Período</option>
+                    <option value="month">Este Mês</option>
+                    <option value="week">Esta Semana</option>
+                    <option value="today">Hoje</option>
+                </select>
+                <input type="text" id="search-input" placeholder="Buscar por descrição..." onkeyup="searchTransactions()">
+            </div>
+            <div class="view-controls">
+                <button id="btn-refresh" onclick="refreshData()">Atualizar</button>
+            </div>
+        </section>
+
+        <!-- Tabela de Transações -->
+        <section class="transactions-section">
+            <h2>Registro de Transações</h2>
+            <div class="table-container">
+                <table id="transactions-table">
+                    <thead>
+                        <tr>
+                            <th onclick="sortTable('date')">Data <span id="sort-date-icon">↕</span></th>
+                            <th onclick="sortTable('description')">Descrição <span id="sort-description-icon">↕</span></th>
+                            <th onclick="sortTable('category')">Categoria <span id="sort-category-icon">↕</span></th>
+                            <th onclick="sortTable('type')">Tipo <span id="sort-type-icon">↕</span></th>
+                            <th onclick="sortTable('amount')">Valor (R$) <span id="sort-amount-icon">↕</span></th>
+                            <th onclick="sortTable('status')">Status <span id="sort-status-icon">↕</span></th>
+                            <th>Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="transactions-body">
+                        <!-- As transações serão inseridas aqui via JavaScript -->
+                        <tr class="empty-row">
+                            <td colspan="7" id="no-transactions">Nenhuma transação cadastrada. Clique em "Nova Transação" para começar.</td>
+                        </tr>
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="4"><strong>Totais</strong></td>
+                            <td id="table-total-credits"><strong>R$ 0,00</strong></td>
+                            <td id="table-total-debits"><strong>R$ 0,00</strong></td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </section>
+
+        <!-- Modal para Nova Transação (controlado por JS) -->
+        <div id="transaction-modal" class="modal" style="display: none;">
+            <div class="modal-content">
+                <h2 id="modal-title">Nova Transação</h2>
+                <form id="transaction-form" onsubmit="saveTransaction(event)">
+                    <div class="form-group">
+                        <label for="trans-date">Data:</label>
+                        <input type="date" id="trans-date" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="trans-description">Descrição:</label>
+                        <input type="text" id="trans-description" placeholder="Ex: Pagamento de cliente" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="trans-category">Categoria:</label>
+                        <select id="trans-category" required>
+                            <option value="">Selecione...</option>
+                            <option value="1">Venda</option>
+                            <option value="2">Serviço</option>
+                            <option value="3">Salário</option>
+                            <option value="4">Fornecedor</option>
+                            <option value="5">Aluguel</option>
+                            <option value="6">Utilidades</option>
+                            <option value="7">Outro</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="trans-type">Tipo:</label>
+                        <select id="trans-type" onchange="togglePaymentFields()" required>
+                            <option value="">Selecione...</option>
+                            <option value="credito">Crédito (Entrada)</option>
+                            <option value="debito">Débito (Saída)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="trans-amount">Valor (R$):</label>
+                        <input type="number" id="trans-amount" step="0.01" min="0.01" required>
+                    </div>
+                    <div class="form-group" id="payment-method-group" style="display: none;">
+                        <label for="trans-payment-method">Forma de Pagamento:</label>
+                        <select id="trans-payment-method">
+                            <option value="dinheiro">Dinheiro</option>
+                            <option value="cartao_credito">Cartão de Crédito</option>
+                            <option value="cartao_debito">Cartão de Débito</option>
+                            <option value="transferencia">Transferência</option>
+                            <option value="pix">PIX</option>
+                            <option value="boleto">Boleto</option>
+                        </select>
+                    </div>
+                    <div class="form-group" id="status-group">
+                        <label for="trans-status">Status:</label>
+                        <select id="trans-status">
+                            <option value="pendente">Pendente</option>
+                            <option value="concluido">Concluído</option>
+                            <option value="cancelado">Cancelado</option>
+                        </select>
+                    </div>
+
+                    <!-- Observações (adicionado para suportar o campo opcional lido pelo JS) -->
+                    <div class="form-group">
+                        <label for="trans-observacoes">Observações:</label>
+                        <textarea id="trans-observacoes" rows="3" placeholder="Observações (opcional)"></textarea>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="button" id="btn-cancel" onclick="closeTransactionModal()">Cancelar</button>
+                        <button type="submit" id="btn-save">Salvar Transação</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal de Confirmação -->
+        <div id="confirm-modal" class="modal" style="display: none;">
+            <div class="modal-content">
+                <h2 id="confirm-title">Confirmar Exclusão</h2>
+                <p id="confirm-message">Tem certeza que deseja excluir esta transação?</p>
+                <div class="form-actions">
+                    <button type="button" id="btn-confirm-cancel" onclick="closeConfirmModal()">Cancelar</button>
+                    <button type="button" id="btn-confirm-delete" onclick="deleteTransaction()">Excluir</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Rodapé -->
+        <footer class="panel-footer">
+            <p id="last-update">Última atualização: <span id="update-time">--/--/---- --:--</span></p>
+            <p class="footer-info">Sistema Financeiro v1.0</p>
+        </footer>
+    </div>
+</body>
+</html>
